@@ -239,3 +239,40 @@ Not set up yet, but for when you get one:
 
 Vercel issues and renews HTTPS certificates automatically for every
 domain you add — nothing else to configure.
+
+---
+
+## Part F — Later: one URL instead of separate links
+
+The actual original goal: a single URL (e.g. `julien-home.vercel.app`, or
+`julien-home.com` once there's a domain) where each project lives as a
+section — `julien-home.vercel.app/sipper`, `/pourpal` — rather than
+separate `*.vercel.app` links. Deliberately deferred until the individual
+projects are deployed and stable, but here's the plan for when it's time:
+
+**No monorepo needed.** Each project keeps deploying independently exactly
+as it does now. The hub project adds a `vercel.json` with **rewrites**
+that transparently proxy each path to the real deployment:
+
+```json
+{
+  "rewrites": [
+    { "source": "/sipper/:path*", "destination": "https://sipper.vercel.app/:path*" },
+    { "source": "/pourpal/:path*", "destination": "https://pourpal.vercel.app/:path*" }
+  ]
+}
+```
+
+A visitor hitting `julien-home.vercel.app/sipper` sees Sipper, served from
+the hub's domain — the `sipper.vercel.app` URL never shows.
+
+**The one real change each project needs:** its built assets currently
+assume they're served from `/`. Under a subpath they need to know they're
+at `/sipper/` instead:
+- Sipper (Vite): set `base: "/sipper/"` in `vite.config.js`.
+- Pourpal (Create React App): set `"homepage": "/pourpal"` in
+  `package.json`.
+
+Everything else — the Supabase wiring, the Firebase config, the
+independent Vercel projects and their auto-redeploy-on-push — stays
+exactly as already set up.
