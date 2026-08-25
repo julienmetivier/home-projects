@@ -18,7 +18,7 @@ Vercel/Supabase experience.
     │      sipper         │              │      pourpal        │
     │  Vite + React        │              │  Create React App    │
     │  → sipper.vercel.app │              │  → pourpal.vercel.app│
-    │  DB: Supabase (later)│              │  DB: Firebase/Firestore│
+    │  DB: Supabase        │              │  DB: Firebase/Firestore│
     └───────────────────┘              └───────────────────┘
 ```
 
@@ -67,8 +67,8 @@ Do this once per project (hub, sipper, pourpal). In the Vercel dashboard:
    These are Vercel's own defaults for each framework, so you usually
    don't need to touch anything here.
 4. **Environment variables** — expand that section before deploying if the
-   project needs them (pourpal does, see below). Skip for `home` and
-   (for now) `sipper`.
+   project needs them: pourpal does (A3), and sipper does too now that its
+   schedule is Supabase-backed (B4). Skip for `home`.
 5. Click **Deploy**. First deploy takes ~1 minute. You'll land on a
    `<project>-<random>.vercel.app` URL — rename it under
    **Settings → Domains** to the clean `<project>.vercel.app` form.
@@ -134,24 +134,20 @@ week with no traffic (a visit wakes it back up in a few seconds).
      connect a raw Postgres client instead of the JS SDK.
 3. Wait ~2 minutes for provisioning.
 
-### B2. One Supabase project, many apps
+### B2. One Supabase project is enough for now
 
-You don't need a separate Supabase project per small app. A single free
-project can hold every app's tables, kept apart with **Postgres schemas**
-(a namespace inside one database) — e.g. a `sipper` schema and a
-`nextapp` schema, both inside one project, instead of the default
-`public` schema. That way apps can't accidentally collide on table names,
-and you're not juggling multiple sets of API keys.
+You don't need a separate Supabase project per small app — one free
+project can hold every app's tables. Right now that's simple: Sipper is
+the only app using it (Pourpal stays on Firebase), so its `schedule`
+table just lives in the default `public` schema. Nothing to namespace yet.
 
-Create a schema for an app from **Table Editor → schema dropdown → New
-schema**, or via SQL in the **SQL Editor**:
-
-```sql
-create schema sipper;
-```
-
-Only switch to a separate Supabase project per app if one of them
-outgrows the free tier or needs isolated access control.
+If a second app starts using this same Supabase project later, keep them
+apart with a **Postgres schema** per app (a namespace inside one
+database) instead of letting both write into `public` — e.g.
+`create schema nextapp;` in the SQL Editor, then point that app's client
+at it with `createClient(url, key, { db: { schema: "nextapp" } })`. Only
+reach for a fully separate Supabase *project* per app if one outgrows the
+free tier or needs isolated access control.
 
 ### B3. Get your API credentials
 
@@ -163,42 +159,48 @@ outgrows the free tier or needs isolated access control.
 
 These are the only two values a frontend needs.
 
-### B4. Wiring a project to Supabase (reusable pattern)
+### B4. Sipper is already wired up — finish the connection
 
-Neither Sipper nor Pourpal need this yet — Sipper's cocktail list is
-still static data, and Pourpal is staying on Firebase — but this is the
-pattern to use the moment any project needs persistence:
+Sipper's cocktail/mocktail schedule used to be a hardcoded array in
+`src/data.js`. It's now fetched from a `schedule` table in Supabase, so
+next year's lineup (or a recipe fix) is an edit in the Supabase dashboard,
+not a code change. The code side is done:
 
-```bash
-npm install @supabase/supabase-js
-```
+- `@supabase/supabase-js` is installed.
+- `src/lib/supabaseClient.js` builds the client from env vars, and fails
+  gracefully (a message in the UI, not a blank screen) if they're missing.
+- `src/hooks/useSchedule.js` fetches the table on load.
+- `supabase/schedule.sql` creates the table (RLS enabled, public read-only)
+  and seeds it with the original 13-week lineup.
 
-`.env.local` (never committed — already in `.gitignore`):
+What's left is connecting it to your actual project, once B1 is done:
 
-```
-VITE_SUPABASE_URL=https://<ref>.supabase.co
-VITE_SUPABASE_ANON_KEY=<anon-public-key>
-```
-
-`src/lib/supabaseClient.js`:
-
-```js
-import { createClient } from "@supabase/supabase-js";
-
-export const supabase = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY,
-  { db: { schema: "sipper" } } // this app's schema, per B2
-);
-```
-
-Then add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as Environment
-Variables on that project in Vercel too (Part A3), so the deployed build
-has them.
+1. **Run the migration** — open your Supabase project's **SQL Editor →
+   New query**, paste in the contents of `sipper/supabase/schedule.sql`,
+   and run it. Creates the table and inserts all 26 rows.
+2. **Set local env vars** — in the `sipper` repo, copy `.env.example` to
+   `.env.local` and fill in the two values from B3:
+   ```
+   VITE_SUPABASE_URL=https://<ref>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<anon-public-key>
+   ```
+   `.env.local` is already git-ignored — it never gets committed.
+3. **Check it locally** — `npm run dev` in `sipper` should now render the
+   schedule from the database instead of the "Supabase isn't configured"
+   message.
+4. **Set the same two vars in Vercel** — Project → Settings →
+   Environment Variables, for Production, Preview, and Development — then
+   redeploy (Part A2/A3) so the live build has them.
 
 > Vite only exposes env vars prefixed `VITE_` to client code. Create
-> React App (pourpal, if it ever needs this) uses the `REACT_APP_` prefix
+> React App (pourpal, if it ever moves off Firebase) uses `REACT_APP_`
 > instead.
+
+For the *next* project that needs Supabase, the pattern is the same:
+`npm install @supabase/supabase-js`, a `supabaseClient.js`, a `.env.local`
+with its own project's URL/key (or the same ones, if it shares this
+Supabase project — see B2), and the matching Environment Variables in
+Vercel.
 
 ---
 
