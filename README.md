@@ -7,6 +7,12 @@ HTML/CSS, no build step, deployed on Vercel.
 - Full setup process (Vercel + Supabase, from zero) is documented in
   [`SETUP.md`](./SETUP.md).
 
+## Other folders
+
+Not part of the deployed site (excluded via `.vercelignore`):
+
+- [`midi-mqtt/`](./midi-mqtt/) — sends KORG nanoPAD presses to MQTT for Home Assistant.
+
 ## Local preview
 
 No build tooling needed — any static file server works:
