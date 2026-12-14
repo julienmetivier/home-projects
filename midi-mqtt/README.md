@@ -4,6 +4,34 @@ Turns a KORG nanoPAD into a Home Assistant button panel. The script listens
 for MIDI control-change messages from the pad and publishes each press and
 release to an MQTT broker; Home Assistant automations react to those topics.
 
+## How it all fits together
+
+```mermaid
+flowchart LR
+    pad["KORG nanoPAD<br/>pad press"] -- "USB MIDI<br/>(control change)" --> pi["Raspberry Pi midibridge<br/>midi_to_mqtt.py"]
+    pi -- "MQTT publish<br/>midi/nanopad/&lt;cc&gt; = ON / OFF" --> broker["MQTT broker<br/>(on the Home Assistant machine)"]
+    broker --> ha["Home Assistant<br/>automations (MQTT trigger)"]
+    ha -- "light.toggle / turn_off" --> lights["Room lights"]
+    ha -- "scene.turn_on" --> scene["Scene<br/>sets light.wled + WLED preset"]
+    scene -- "WLED integration" --> wled["WLED Bar Light<br/>loads stored preset"]
+```
+
+1. **Pad press:** the nanoPAD sends a MIDI control-change message (CC number
+   = which pad, value > 0 = pressed, 0 = released).
+2. **Pi:** `midi_to_mqtt.py` (systemd service `midi-bridge`) turns it into an
+   MQTT message `midi/nanopad/<cc>` with payload `ON` or `OFF`, sent only when
+   the state changes.
+3. **Broker:** runs on the same machine as Home Assistant.
+4. **Home Assistant:** one automation per pad, each triggered by its topic with
+   payload `ON` (release `OFF` messages are ignored). Automations either act on
+   lights directly or activate a scene.
+5. **Bar Light scenes:** each scene turns `light.wled` on and sets
+   `select.wled_preset` to a preset name. The colours and animation live in
+   that preset **on the WLED device itself**, not in Home Assistant.
+
+Home Assistant's config lives in `/home/julien/homeassistant/` on its host
+(`automations.yaml`, `scenes.yaml`).
+
 ## Where it runs
 
 | What             | Where                                                        |
@@ -163,14 +191,43 @@ Only state changes are sent: repeated values for the same control are dropped.
 Example automation trigger for the pad sending CC 1:
 
 ```yaml
-trigger:
-  - platform: mqtt
-    topic: midi/nanopad/1
-    payload: "ON"
+triggers:
+  - trigger: mqtt
+    options:
+      topic: midi/nanopad/1
+      payload: "ON"
 ```
 
-## Mapping
+## Pad mapping
 
-| CC | Home Assistant action |
-| -- | --------------------- |
-| _TODO_ |                   |
+As configured in Home Assistant (2026-12-14). All trigger on `ON` (press).
+
+| CC | Automation                                   | Does                                   |
+| -- | -------------------------------------------- | -------------------------------------- |
+| 1  | Nanopad - Turn off All Lights on Button 1 press | `light.turn_off` → `light.all_lights` |
+| 2  | NanoPad - Toggle office light                | `light.toggle` → `light.h6076`         |
+| 3  | NanoPad - Toggle bar light                   | `light.toggle` → `light.wled`          |
+| 4–6 | _unused_                                    |                                        |
+| 7  | NanoPad - Bar Light preset Bad bunny         | `scene.bad_bunny_mode`                 |
+| 8  | NanoPad - Bar Light preset Seahawks          | `scene.seahawks_mode`                  |
+| 8  | NanoPad - Bar Light preset Cactus ⚠️          | `scene.cactus_mode`                    |
+| 9  | NanoPad - Bar Light preset Patriots          | `scene.patriots_mode`                  |
+
+⚠️ **CC 8 is used twice.** Seahawks and Cactus both fire on the same pad, so
+whichever scene Home Assistant applies last wins. One of them should move to
+a free CC (4, 5 or 6).
+
+### Bar Light (WLED) presets
+
+The scenes select these presets, stored on the WLED controller:
+
+| WLED preset       | Scene                 | Brightness | Effect / colours                  |
+| ----------------- | --------------------- | ---------- | --------------------------------- |
+| `Flow - Bad Bunny` | `scene.bad_bunny_mode` | 255       | Flow: green, pink, purple         |
+| `Flow - Seahawks`  | `scene.seahawks_mode`  | 128       | Flow: navy, action green, grey    |
+| `Flow - Patriots`  | `scene.patriots_mode`  | 128       | Flow: navy, red, white            |
+| `Cactus`           | `scene.cactus_mode`    | 200       | Palette: greens and yellow        |
+
+If the WLED controller is ever reset, these presets must be recreated (or
+restored from a WLED backup) with the **exact same names**, or the scenes
+won't find them.
