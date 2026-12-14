@@ -6,6 +6,8 @@ After=network.target
 Type=simple
 User=julien
 EnvironmentFile=/home/julien/midi-bridge.env
+# Send print() output to the journal immediately instead of buffering it
+Environment=PYTHONUNBUFFERED=1
 ExecStart=/home/julien/midi-env/bin/python /home/julien/midi_to_mqtt.py
 Restart=always
 RestartSec=5
