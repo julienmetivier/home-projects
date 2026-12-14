@@ -12,8 +12,7 @@ flowchart LR
     pi -- "MQTT publish<br/>midi/nanopad/&lt;cc&gt; = ON / OFF" --> broker["MQTT broker<br/>(on the Home Assistant machine)"]
     broker --> ha["Home Assistant<br/>automations (MQTT trigger)"]
     ha -- "light.toggle / turn_off" --> lights["Room lights"]
-    ha -- "scene.turn_on" --> scene["Scene<br/>sets light.wled + WLED preset"]
-    scene -- "WLED integration" --> wled["WLED Bar Light<br/>loads stored preset"]
+    ha -- "select WLED preset<br/>(directly or via scene)" --> wled["WLED Bar Light<br/>loads stored preset"]
 ```
 
 1. **Pad press:** the nanoPAD sends a MIDI control-change message (CC number
@@ -25,9 +24,10 @@ flowchart LR
 4. **Home Assistant:** one automation per pad, each triggered by its topic with
    payload `ON` (release `OFF` messages are ignored). Automations either act on
    lights directly or activate a scene.
-5. **Bar Light scenes:** each scene turns `light.wled` on and sets
-   `select.wled_preset` to a preset name. The colours and animation live in
-   that preset **on the WLED device itself**, not in Home Assistant.
+5. **Bar Light presets:** an automation either selects a WLED preset by name
+   directly (`select.wled_preset`) or via a scene that does the same. The
+   colours and animation live in that preset **on the WLED device itself**,
+   not in Home Assistant.
 
 Home Assistant's config lives in `/home/julien/homeassistant/` on its host
 (`automations.yaml`, `scenes.yaml`).
@@ -202,32 +202,50 @@ triggers:
 
 As configured in Home Assistant (2026-12-14). All trigger on `ON` (press).
 
-| CC | Automation                                   | Does                                   |
-| -- | -------------------------------------------- | -------------------------------------- |
-| 1  | Nanopad - Turn off All Lights on Button 1 press | `light.turn_off` → `light.all_lights` |
-| 2  | NanoPad - Toggle office light                | `light.toggle` → `light.h6076`         |
-| 3  | NanoPad - Toggle bar light                   | `light.toggle` → `light.wled`          |
-| 4–6 | _unused_                                    |                                        |
-| 7  | NanoPad - Bar Light preset Bad bunny         | `scene.bad_bunny_mode`                 |
-| 8  | NanoPad - Bar Light preset Seahawks          | `scene.seahawks_mode`                  |
-| 8  | NanoPad - Bar Light preset Cactus ⚠️          | `scene.cactus_mode`                    |
-| 9  | NanoPad - Bar Light preset Patriots          | `scene.patriots_mode`                  |
-
-⚠️ **CC 8 is used twice.** Seahawks and Cactus both fire on the same pad, so
-whichever scene Home Assistant applies last wins. One of them should move to
-a free CC (4, 5 or 6).
+| CC  | Automation                                      | Does                                                   |
+| --- | ----------------------------------------------- | ------------------------------------------------------ |
+| 1   | Nanopad - Turn off All Lights on Button 1 press | `light.turn_off` → `light.all_lights`                  |
+| 2   | NanoPad - Toggle office light                   | `light.toggle` → `light.h6076`                         |
+| 3   | NanoPad - Toggle bar light                      | `light.toggle` → `light.wled`                          |
+| 4–6 | _unused_                                        |                                                        |
+| 7   | NanoPad - Bar Light preset Solid Orange         | `select.select_option` → `select.wled_preset` = `Solid orange` |
+| 8   | NanoPad - Bar Light preset Cactus               | `scene.cactus_mode`                                    |
+| 9   | _unused_                                        |                                                        |
 
 ### Bar Light (WLED) presets
 
-The scenes select these presets, stored on the WLED controller:
+Stored on the WLED controller and selected by name from Home Assistant:
 
-| WLED preset       | Scene                 | Brightness | Effect / colours                  |
-| ----------------- | --------------------- | ---------- | --------------------------------- |
-| `Flow - Bad Bunny` | `scene.bad_bunny_mode` | 255       | Flow: green, pink, purple         |
-| `Flow - Seahawks`  | `scene.seahawks_mode`  | 128       | Flow: navy, action green, grey    |
-| `Flow - Patriots`  | `scene.patriots_mode`  | 128       | Flow: navy, red, white            |
-| `Cactus`           | `scene.cactus_mode`    | 200       | Palette: greens and yellow        |
+| WLED preset    | Used by                           | Brightness | Effect / colours        |
+| -------------- | --------------------------------- | ---------- | ----------------------- |
+| `Cactus`       | `scene.cactus_mode` (CC 8)        | 200        | Palette: greens, yellow |
+| `Solid orange` | automation directly (CC 7)        | 76         | Solid: orange           |
 
-If the WLED controller is ever reset, these presets must be recreated (or
-restored from a WLED backup) with the **exact same names**, or the scenes
-won't find them.
+Names must match **exactly, including capitals**: Home Assistant silently
+does nothing if the option doesn't match a preset name. If the WLED
+controller is ever reset, recreate these presets (or restore a WLED backup)
+with the same names.
+
+### Adding a new Bar Light preset
+
+1. In WLED, set the look, then **Presets → + Preset**, give it a name, keep
+   "Include brightness, color palette and effects" ticked, and save.
+2. In Home Assistant, add an automation on a free CC (no scene needed):
+
+   ```yaml
+   triggers:
+     - trigger: mqtt
+       options:
+         topic: midi/nanopad/<cc>
+         payload: "ON"
+   actions:
+     - action: select.select_option
+       target:
+         entity_id: select.wled_preset
+       data:
+         option: <exact preset name>
+   ```
+
+3. If the new preset isn't offered yet, reload the WLED integration
+   (**Settings → Devices & services → WLED → ⋮ → Reload**).
+4. Test with `journalctl -u midi-bridge -f` on the Pi while pressing the pad.
