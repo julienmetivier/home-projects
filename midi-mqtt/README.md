@@ -8,12 +8,13 @@ release to an MQTT broker; Home Assistant automations react to those topics.
 
 | What             | Where                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| Host             | Raspberry Pi `midibridge` (`midibridge.local`), Raspberry Pi OS based on Debian 13 (trixie), 64-bit |
+| Host             | Raspberry Pi `midibridge` (reachable as `midibridge.local`), Raspberry Pi OS based on Debian 13 (trixie), 64-bit |
 | User             | `julien`                                                     |
 | Script           | `/home/julien/midi_to_mqtt.py`                               |
 | Python venv      | `/home/julien/midi-env`                                      |
 | Boot service     | `/etc/systemd/system/midi-bridge.service` (copy in [`midi-bridge.service`](./midi-bridge.service)) |
-| MQTT broker      | Home Assistant at `homeassistant.local:1883`                       |
+| Broker settings  | `/home/julien/midi-bridge.env` (not in git, template in [`midi-bridge.env.example`](./midi-bridge.env.example)) |
+| MQTT broker      | Home Assistant's MQTT broker, port `1883`                    |
 
 The Pi runs headless (boots to console, no desktop). The nanoPAD plugs into
 it over USB.
@@ -63,10 +64,20 @@ sudo apt install -y python3-venv python3-full alsa-utils libasound2-dev libjack-
 From the Mac, in this folder of the repo:
 
 ```bash
-scp midi_to_mqtt.py requirements.txt midi-bridge.service julien@midibridge.local:~
+scp midi_to_mqtt.py requirements.txt midi-bridge.service midi-bridge.env.example julien@midibridge.local:~
 ```
 
-### 6. Create the Python environment
+### 6. Point it at Home Assistant
+
+On the Pi, create the settings file and set `MQTT_HOST` to Home Assistant's
+IP address or hostname:
+
+```bash
+mv ~/midi-bridge.env.example ~/midi-bridge.env
+nano ~/midi-bridge.env
+```
+
+### 7. Create the Python environment
 
 On the Pi:
 
@@ -75,7 +86,7 @@ python3 -m venv ~/midi-env
 ~/midi-env/bin/pip install -r ~/requirements.txt
 ```
 
-### 7. Test by hand
+### 8. Test by hand
 
 Plug in the nanoPAD and check it's visible:
 
@@ -86,12 +97,13 @@ aconnect -l
 Then run the script and press a pad. You should see `Sent: midi/nanopad/<n> -> ON`:
 
 ```bash
+set -a; source ~/midi-bridge.env; set +a
 ~/midi-env/bin/python ~/midi_to_mqtt.py
 ```
 
 Stop it with Ctrl+C.
 
-### 8. Install the boot service
+### 9. Install the boot service
 
 ```bash
 sudo mv ~/midi-bridge.service /etc/systemd/system/
@@ -123,13 +135,15 @@ scp midi_to_mqtt.py julien@midibridge.local:~ && ssh julien@midibridge.local sud
 
 ## Configuration
 
-Set at the top of [`midi_to_mqtt.py`](./midi_to_mqtt.py):
+Read from environment variables. The service loads them from
+`~/midi-bridge.env` on the Pi; that file is git-ignored so your network
+addresses stay out of the repo.
 
-| Setting      | Value           | Meaning                          |
-| ------------ | --------------- | -------------------------------- |
-| `MQTT_HOST`  | `homeassistant.local` | Broker address (Home Assistant)  |
-| `MQTT_PORT`  | `1883`          | Broker port                      |
-| `MQTT_TOPIC` | `midi/nanopad`  | Prefix for all published topics  |
+| Variable     | Default        | Meaning                                    |
+| ------------ | -------------- | ------------------------------------------ |
+| `MQTT_HOST`  | (required)     | Broker address: Home Assistant's IP or hostname |
+| `MQTT_PORT`  | `1883`         | Broker port                                |
+| `MQTT_TOPIC` | `midi/nanopad` | Prefix for all published topics            |
 
 The broker is used without authentication.
 

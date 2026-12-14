@@ -5,6 +5,7 @@ After=network.target
 [Service]
 Type=simple
 User=julien
+EnvironmentFile=/home/julien/midi-bridge.env
 ExecStart=/home/julien/midi-env/bin/python /home/julien/midi_to_mqtt.py
 Restart=always
 RestartSec=5

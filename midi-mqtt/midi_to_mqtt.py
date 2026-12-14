@@ -1,10 +1,15 @@
+import os
 import time
 import mido
 import paho.mqtt.client as mqtt
 
-MQTT_HOST = "homeassistant.local"
-MQTT_PORT = 1883
-MQTT_TOPIC = "midi/nanopad"
+# Broker address comes from the environment (see midi-bridge.env.example),
+# so it never ends up in git.
+MQTT_HOST = os.environ.get("MQTT_HOST")
+if not MQTT_HOST:
+    raise SystemExit("MQTT_HOST is not set (see midi-bridge.env.example)")
+MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
+MQTT_TOPIC = os.environ.get("MQTT_TOPIC", "midi/nanopad")
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 client.connect(MQTT_HOST, MQTT_PORT)
