@@ -4,23 +4,122 @@ Turns a KORG nanoPAD into a Home Assistant button panel. The script listens
 for MIDI control-change messages from the pad and publishes each press and
 release to an MQTT broker; Home Assistant automations react to those topics.
 
-## Setup
+## Where it runs
+
+| What             | Where                                                        |
+| ---------------- | ------------------------------------------------------------ |
+| Host             | Raspberry Pi `midibridge` (`midibridge.local`), Raspberry Pi OS based on Debian 13 (trixie), 64-bit |
+| User             | `julien`                                                     |
+| Script           | `/home/julien/midi_to_mqtt.py`                               |
+| Python venv      | `/home/julien/midi-env`                                      |
+| Boot service     | `/etc/systemd/system/midi-bridge.service` (copy in [`midi-bridge.service`](./midi-bridge.service)) |
+| MQTT broker      | Home Assistant at `homeassistant.local:1883`                       |
+
+The Pi runs headless (boots to console, no desktop). The nanoPAD plugs into
+it over USB.
+
+## Setting up a brand-new Raspberry Pi
+
+### 1. Flash the SD card
+
+With Raspberry Pi Imager, flash **Raspberry Pi OS (64-bit)**. In the
+customisation settings, set:
+
+- hostname: `midibridge`
+- username: `julien` (the service file assumes this user and home folder)
+- Wi-Fi, if not on Ethernet
+- **Enable SSH**
+
+Boot the Pi. If possible, give it a fixed IP (DHCP reservation) in the router.
+
+### 2. Let your Mac SSH in without a password
+
+From the Mac:
 
 ```bash
-cd midi-mqtt
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+ssh-copy-id julien@midibridge.local
 ```
 
-Plug in the nanoPAD, then:
+### 3. Boot to console instead of the desktop (optional, saves resources)
+
+On the Pi:
 
 ```bash
-python midi_to_mqtt.py
+sudo systemctl set-default multi-user.target
+sudo systemctl disable lightdm
 ```
 
-On start it prints the available MIDI ports and picks the first one whose name
-contains `nanoPAD`.
+### 4. Install system packages
+
+```bash
+sudo apt update
+sudo apt install -y python3-venv python3-full alsa-utils libasound2-dev libjack-jackd2-dev
+```
+
+`libasound2-dev` and `libjack-jackd2-dev` are needed to build `python-rtmidi`.
+
+### 5. Copy the files over
+
+From the Mac, in this folder of the repo:
+
+```bash
+scp midi_to_mqtt.py requirements.txt midi-bridge.service julien@midibridge.local:~
+```
+
+### 6. Create the Python environment
+
+On the Pi:
+
+```bash
+python3 -m venv ~/midi-env
+~/midi-env/bin/pip install -r ~/requirements.txt
+```
+
+### 7. Test by hand
+
+Plug in the nanoPAD and check it's visible:
+
+```bash
+aconnect -l
+```
+
+Then run the script and press a pad. You should see `Sent: midi/nanopad/<n> -> ON`:
+
+```bash
+~/midi-env/bin/python ~/midi_to_mqtt.py
+```
+
+Stop it with Ctrl+C.
+
+### 8. Install the boot service
+
+```bash
+sudo mv ~/midi-bridge.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now midi-bridge
+systemctl status midi-bridge
+```
+
+Reboot once (`sudo reboot`) and confirm it came back up on its own.
+
+## Day-to-day
+
+```bash
+systemctl status midi-bridge          # is it running?
+journalctl -u midi-bridge -f          # live log (each press is printed)
+sudo systemctl restart midi-bridge    # after editing the script
+```
+
+`Restart=always` with a 5-second delay means the service keeps retrying on
+its own. That covers the broker not being reachable yet at boot and the
+nanoPAD being unplugged (the script exits if no `nanoPAD` port is found).
+It's normal to see `restart counter is at 1` after a reboot.
+
+After editing the script here, copy it back over and restart:
+
+```bash
+scp midi_to_mqtt.py julien@midibridge.local:~ && ssh julien@midibridge.local sudo systemctl restart midi-bridge
+```
 
 ## Configuration
 
@@ -28,7 +127,7 @@ Set at the top of [`midi_to_mqtt.py`](./midi_to_mqtt.py):
 
 | Setting      | Value           | Meaning                          |
 | ------------ | --------------- | -------------------------------- |
-| `MQTT_HOST`  | `homeassistant.local` | Broker address (LAN)             |
+| `MQTT_HOST`  | `homeassistant.local` | Broker address (Home Assistant)  |
 | `MQTT_PORT`  | `1883`          | Broker port                      |
 | `MQTT_TOPIC` | `midi/nanopad`  | Prefix for all published topics  |
 

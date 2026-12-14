@@ -1,0 +1,13 @@
+[Unit]
+Description=MIDI to MQTT Bridge
+After=network.target
+
+[Service]
+Type=simple
+User=julien
+ExecStart=/home/julien/midi-env/bin/python /home/julien/midi_to_mqtt.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
